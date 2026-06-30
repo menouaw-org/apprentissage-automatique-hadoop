@@ -1,0 +1,116 @@
+services:
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    container_name: paysim-namenode
+    hostname: namenode
+    restart: unless-stopped
+    ports:
+      - "9870:9870"
+      - "19000:9000"
+    environment:
+      CLUSTER_NAME: paysim-hadoop
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      HDFS_CONF_dfs_replication: 1
+      HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+    volumes:
+      - hadoop_namenode:/hadoop/dfs/name
+      - ./:/workspace
+    networks:
+      - paysim-net
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    container_name: paysim-datanode
+    hostname: datanode
+    restart: unless-stopped
+    depends_on:
+      - namenode
+    ports:
+      - "9864:9864"
+    environment:
+      SERVICE_PRECONDITION: namenode:9870
+      CORE_CONF_fs_defaultFS: hdfs://namenode:9000
+      HDFS_CONF_dfs_replication: 1
+      HDFS_CONF_dfs_namenode_datanode_registration_ip___hostname___check: "false"
+    volumes:
+      - hadoop_datanode:/hadoop/dfs/data
+      - ./:/workspace
+    networks:
+      - paysim-net
+
+  spark-master:
+    image: apache/spark:4.1.2-python3
+    container_name: paysim-spark-master
+    hostname: spark-master
+    restart: unless-stopped
+    depends_on:
+      - namenode
+      - datanode
+    ports:
+      - "8080:8080"
+      - "7077:7077"
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.master.Master
+      - --host
+      - spark-master
+      - --port
+      - "7077"
+      - --webui-port
+      - "8080"
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    networks:
+      - paysim-net
+
+  spark-worker:
+    image: apache/spark:4.1.2-python3
+    container_name: paysim-spark-worker
+    hostname: spark-worker
+    restart: unless-stopped
+    depends_on:
+      - spark-master
+    ports:
+      - "8081:8081"
+    command:
+      - /opt/spark/bin/spark-class
+      - org.apache.spark.deploy.worker.Worker
+      - spark://spark-master:7077
+      - --cores
+      - "2"
+      - --memory
+      - 2G
+      - --webui-port
+      - "8081"
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    networks:
+      - paysim-net
+
+  spark-client:
+    image: apache/spark:4.1.2-python3
+    container_name: paysim-spark-client
+    hostname: spark-client
+    restart: unless-stopped
+    depends_on:
+      - spark-master
+      - namenode
+      - datanode
+    command: ["sleep", "infinity"]
+    environment:
+      PYTHONPATH: /workspace/src
+    volumes:
+      - ./:/workspace
+    working_dir: /workspace
+    networks:
+      - paysim-net
+
+networks:
+  paysim-net:
+    name: paysim-net
+
+volumes:
+  hadoop_namenode:
+  hadoop_datanode:
